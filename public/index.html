@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>simple-va admin</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script src="x509.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>simple-va <span class="muted">admin</span></h1>
+  <div id="userBox" class="hidden">
+    <span id="userName" class="muted"></span>
+    <button id="logoutBtn" type="button" class="secondary small">Sign out</button>
+  </div>
+</header>
+
+<main>
+
+<!-- ============ login ============ -->
+<section id="loginView" class="hidden narrow">
+  <h2>Sign in</h2>
+  <p class="muted">Sign in with your organisation account to manage OCSP responders and revocations.</p>
+  <p id="loginMessage" class="msg err hidden"></p>
+  <button id="loginBtn" type="button">Sign in with OIDC</button>
+  <p id="notConfigured" class="msg err hidden">
+    OIDC is not configured: set <code>oidc_issuer_url</code> and <code>oidc_client_id</code> in <code>settings.json</code>.
+  </p>
+</section>
+
+<!-- ============ app ============ -->
+<div id="appView" class="hidden">
+  <nav class="tabs">
+    <a href="#revocations" data-tab="revocations">Revocations</a>
+    <a href="#responders" data-tab="responders">Responders</a>
+  </nav>
+
+  <!-- ---------- revocations ---------- -->
+  <div id="tab-revocations" class="tab">
+    <section>
+      <div class="bar">
+        <h2>Revoked certificates <span id="revokedCount" class="muted"></span></h2>
+        <div class="bar-right">
+          <input id="revokedFilter" type="search" placeholder="Filter (issuer hash or serial)">
+          <button id="refreshRevokedBtn" type="button" class="secondary small">Refresh</button>
+        </div>
+      </div>
+      <div id="revokedList"><p class="muted">Loading…</p></div>
+    </section>
+
+    <section>
+      <h2>Revoke a certificate</h2>
+      <details>
+        <summary>Fill in from the certificate (PEM)</summary>
+        <textarea id="revPem" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+        <button id="revPemBtn" type="button" class="secondary small">Read certificate</button>
+        <p class="muted small-text">Takes the serial number and expiry date from the certificate. The issuer key hash is taken
+          from its Authority Key Identifier, which usually (but not always) equals the issuer key hash. Please check it.</p>
+      </details>
+
+      <form id="revokeForm" autocomplete="off">
+        <div class="row">
+          <div>
+            <label for="revIssuerHash">Issuer key hash (SHA-1, hex)</label>
+            <input id="revIssuerHash" list="issuerHashes" required pattern="[0-9a-fA-F:]{40,59}"
+                   placeholder="10d8ff2cf856bac45cb80e8fb83a566cd3535d93">
+            <datalist id="issuerHashes"></datalist>
+
+            <label for="revSerial">Serial number</label>
+            <div class="inline">
+              <input id="revSerial" required placeholder="04D2 or 1234">
+              <select id="revSerialFmt" aria-label="Serial number format">
+                <option value="hex" selected>hex</option>
+                <option value="dec">decimal</option>
+              </select>
+            </div>
+
+            <label for="revReason">Revocation reason</label>
+            <select id="revReason"></select>
+          </div>
+          <div>
+            <label for="revDate">Revocation date <span class="muted">(empty = now)</span></label>
+            <input id="revDate" type="datetime-local" step="1">
+
+            <label for="revExpiry">Certificate expiry (notAfter) <span class="muted">– required</span></label>
+            <input id="revExpiry" type="datetime-local" step="1" required>
+            <p class="muted small-text">Times are in your local time zone.</p>
+          </div>
+        </div>
+        <button type="submit" class="danger">Revoke</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- ---------- responders ---------- -->
+  <div id="tab-responders" class="tab hidden">
+    <section>
+      <div class="bar">
+        <h2>Registered OCSP responders</h2>
+        <button id="refreshCertsBtn" type="button" class="secondary small">Refresh</button>
+      </div>
+      <div id="certsList"><p class="muted">Loading…</p></div>
+    </section>
+
+    <section>
+      <h2>Register or renew a responder</h2>
+      <div class="row">
+        <form id="csrForm" autocomplete="off">
+          <h3>1. Create CSR</h3>
+          <label for="csrCn">Common name</label>
+          <input id="csrCn" required placeholder="ocsp.example.org">
+          <button type="submit">Create CSR</button>
+          <div id="csrResult" class="hidden">
+            <pre id="csrOut"></pre>
+            <button id="csrCopyBtn" type="button" class="secondary small">Copy CSR</button>
+            <p class="muted small-text">Sign it with your CA, e.g.:</p>
+            <pre class="small-text">openssl x509 -req -in ocsp.csr.pem \
+  -CA root.crt.pem -CAkey root.key.pem -CAcreateserial \
+  -days 90 -sha256 -out ocsp.crt.pem \
+  -extfile &lt;(printf "keyUsage=digitalSignature\nextendedKeyUsage=OCSPSigning\nnoCheck=ignored")</pre>
+          </div>
+        </form>
+
+        <form id="uploadForm" autocomplete="off">
+          <h3>2. Upload signed certificate</h3>
+          <label for="upSigned">Signed OCSP responder certificate (PEM)</label>
+          <textarea id="upSigned" required placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+          <label for="upIssuer">Issuer (CA) certificate (PEM)</label>
+          <textarea id="upIssuer" required placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+          <button type="submit">Upload</button>
+          <p class="muted small-text">An existing responder of the same issuer is replaced in one step.</p>
+        </form>
+      </div>
+    </section>
+
+    <section id="removeSection">
+      <h2>Remove a responder</h2>
+      <p class="muted">Afterwards, OCSP requests for certificates of this issuer are no longer answered.</p>
+      <form id="removeForm" autocomplete="off">
+        <div class="row">
+          <div>
+            <label for="rmOcsp">OCSP responder certificate (PEM)</label>
+            <textarea id="rmOcsp" required placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+          </div>
+          <div>
+            <label for="rmIssuer">Issuer (CA) certificate (PEM)</label>
+            <textarea id="rmIssuer" required placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+          </div>
+        </div>
+        <button type="submit" class="danger">Remove responder</button>
+      </form>
+    </section>
+  </div>
+</div>
+
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "api_base": "",
+  "api_version": "v1.0.0",
+  "oidc_issuer_url": "",
+  "oidc_client_id": "",
+  "oidc_scope": "openid profile",
+  "oidc_provider_logout": true
+}

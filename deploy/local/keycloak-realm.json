@@ -1,0 +1,52 @@
+{
+  "realm": "simple-va",
+  "enabled": true,
+  "roles": { "realm": [ { "name": "va-admin", "description": "Administrator of simple-va" } ] },
+  "clients": [
+    {
+      "clientId": "simple-va-ui",
+      "name": "simple-va admin frontend",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [ "http://localhost:3000/" ],
+      "webOrigins": [ "http://localhost:3000" ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience simple-va",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "simple-va",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin", "enabled": true, "emailVerified": true,
+      "firstName": "VA", "lastName": "Admin", "email": "admin@example.org",
+      "credentials": [ { "type": "password", "value": "admin", "temporary": false } ],
+      "realmRoles": [ "va-admin" ]
+    },
+    {
+      "username": "alice", "enabled": true, "emailVerified": true,
+      "firstName": "Alice", "lastName": "Admin", "email": "alice@example.org",
+      "credentials": [ { "type": "password", "value": "alice", "temporary": false } ],
+      "realmRoles": [ "va-admin" ]
+    },
+    {
+      "username": "bob", "enabled": true, "emailVerified": true,
+      "firstName": "Bob", "lastName": "Nobody", "email": "bob@example.org",
+      "credentials": [ { "type": "password", "value": "bob", "temporary": false } ]
+    }
+  ]
+}

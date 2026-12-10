@@ -1,0 +1,80 @@
+# Local test stack - NOT for production (fixed test passwords, plain HTTP).
+#
+#   docker compose up -d --build
+#
+#   Frontend:        http://localhost:3000/        (admin/admin, alice/alice = va-admin; bob/bob = no role)
+#   Keycloak admin:  http://localhost:8180/admin/  (admin/admin)
+#   OCSP:            http://localhost:8081/ocsp
+#
+# All three containers share one network namespace (the one of "frontend").
+# That way "localhost:8180" is Keycloak for the browser and for simple-va
+# alike (simple-va accepts a plain-HTTP issuer only on localhost), and the
+# private API of simple-va stays bound to loopback: only nginx can reach it.
+
+name: simple-va-local
+
+services:
+  frontend:
+    image: nginx:1-alpine
+    ports:
+      - "127.0.0.1:3000:3000"   # frontend + proxied private API
+      - "127.0.0.1:8180:8180"   # Keycloak
+      - "127.0.0.1:8081:8081"   # public OCSP endpoint
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../../public:/usr/share/nginx/html:ro
+      - ./settings.json:/usr/share/nginx/html/settings.json:ro
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    network_mode: service:frontend
+    command: ["start-dev", "--import-realm", "--http-port=8180",
+              "--hostname=http://localhost:8180", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./keycloak-realm.json:/opt/keycloak/data/import/simple-va-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+    restart: unless-stopped
+
+  simple-va:
+    build:
+      context: ../../../simple-va-backend
+      dockerfile_inline: |
+        FROM golang:1.27-alpine AS build
+        WORKDIR /src
+        COPY go.mod go.sum ./
+        RUN go mod download
+        COPY . .
+        RUN CGO_ENABLED=0 go build -trimpath -o /simple-va ./cmd/simple-va
+
+        FROM alpine:3
+        RUN addgroup -S -g 10001 simpleva && adduser -S -u 10001 -G simpleva simpleva \
+            && mkdir -p /var/lib/simple-va/certs \
+            && chown -R 10001:10001 /var/lib/simple-va && chmod 700 /var/lib/simple-va
+        COPY --from=build /simple-va /usr/local/bin/simple-va
+        USER 10001:10001
+        ENTRYPOINT ["/usr/local/bin/simple-va"]
+    image: simple-va:local
+    network_mode: service:frontend
+    command: ["-config", "/etc/simple-va/config.ini"]
+    volumes:
+      - ./simple-va.ini:/etc/simple-va/config.ini:ro
+      - simple-va-data:/var/lib/simple-va
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  simple-va-data:
